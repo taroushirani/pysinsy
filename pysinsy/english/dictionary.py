@@ -1,4 +1,5 @@
 import os
+import shutil
 import tempfile
 from contextlib import contextmanager
 
@@ -66,10 +67,26 @@ def compute_fragment_table(words, overrides):
     return table
 
 
+# sinsy's Japanese dictionary files, copied next to the English ones for
+# mixed-language scores (sinsy reads every language from one directory).
+JAPANESE_DIC_FILES = [
+    "japanese.utf_8.table",
+    "japanese.utf_8.conf",
+    "japanese.shift_jis.table",
+    "japanese.shift_jis.conf",
+    "japanese.euc_jp.table",
+    "japanese.euc_jp.conf",
+    "japanese.macron",
+]
+
+
 @contextmanager
-def build_temp_dic_dir(fragment_table):
+def build_temp_dic_dir(fragment_table, japanese_dic_dir=None):
     """Write a sinsy PhonemeTable-format dictionary (+ conf + empty macron
     file) for `fragment_table` into a temporary directory, yielding its path.
+
+    With `japanese_dic_dir`, sinsy's Japanese dictionary files are copied
+    from there too, so the directory serves ``setLanguages("je", ...)``.
     """
     for fragment in fragment_table:
         if not fragment or fragment.split() != [fragment]:
@@ -91,5 +108,9 @@ def build_temp_dic_dir(fragment_table):
             f.write(_CONF_CONTENT)
 
         open(macron_path, "w", encoding="utf-8").close()
+
+        if japanese_dic_dir is not None:
+            for name in JAPANESE_DIC_FILES:
+                shutil.copy(os.path.join(japanese_dic_dir, name), tmp_dir)
 
         yield tmp_dir

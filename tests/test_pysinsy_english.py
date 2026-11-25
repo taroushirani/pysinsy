@@ -131,3 +131,76 @@ def test_overrides_are_used_instead_of_g2p():
         table = compute_fragment_table([word], overrides)
         assert table["giz"] == ["G", "IH1", "Z"]
         assert table["mo"] == ["M", "OW1"]
+
+
+MIXED_FIXTURE = os.path.join(os.path.dirname(__file__), "song_mixed_lyrics.xml")
+JAPANESE_FIXTURE = os.path.join(os.path.dirname(__file__), "song070_f00001_063.xml")
+
+
+def _lang_of(label):
+    # b4 field: "...B:3_1_1@ENG|0/C:..."
+    return label.split("/B:", 1)[1].split("@", 1)[1].split("|", 1)[0]
+
+
+def _phoneme_of(label):
+    return label.split("-", 1)[1].split("+", 1)[0]
+
+
+def test_is_english_lyric():
+    from pysinsy.english import is_english_lyric
+
+    assert is_english_lyric("Sing")
+    assert is_english_lyric("don't")
+    assert not is_english_lyric("う")
+    assert not is_english_lyric("たー")
+    assert not is_english_lyric("す’")
+    assert not is_english_lyric("ａ")  # full-width Latin counts as Japanese
+    assert not is_english_lyric("")
+
+
+def test_extract_fullcontext_mixed_tags_each_syllable():
+    # "Sing beau-ti-ful <rest> う たー"
+    labels = pysinsy.extract_fullcontext_mixed(MIXED_FIXTURE)
+    voiced = [(_phoneme_of(l), _lang_of(l)) for l in labels if _phoneme_of(l) != "pau"]
+    eng = [p for p, lang in voiced if lang == "ENG"]
+    jpn = [p for p, lang in voiced if lang == "JPN"]
+    assert eng == ["S", "IH1", "NG", "B", "Y", "UW1", "T", "AH0", "F", "AH0", "L"]
+    assert jpn == ["u", "t", "a"]
+    assert {lang for _, lang in voiced} == {"ENG", "JPN"}
+
+
+def test_extract_fullcontext_mixed_matches_single_language_paths():
+    assert pysinsy.extract_fullcontext_mixed(JAPANESE_FIXTURE) == pysinsy.extract_fullcontext(
+        JAPANESE_FIXTURE
+    )
+    assert pysinsy.extract_fullcontext_mixed(FIXTURE) == pysinsy.extract_fullcontext_english(
+        FIXTURE
+    )
+
+
+def _write_variant(tmp_dir, replacements):
+    with open(FIXTURE, encoding="utf-8") as f:
+        xml = f.read()
+    for old, new in replacements:
+        assert old in xml
+        xml = xml.replace(old, new, 1)
+    path = os.path.join(tmp_dir, "variant.xml")
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(xml)
+    return path
+
+
+def test_extract_fullcontext_mixed_adjacent_languages():
+    # Japanese directly followed by an English word, no rest in between.
+    with tempfile.TemporaryDirectory() as d:
+        path = _write_variant(d, [("<text>Sing</text>", "<text>さ</text>")])
+        labels = pysinsy.extract_fullcontext_mixed(path)
+    voiced = [(_phoneme_of(l), _lang_of(l)) for l in labels if _phoneme_of(l) != "pau"]
+    assert voiced[:3] == [("s", "JPN"), ("a", "JPN"), ("B", "ENG")]
+
+
+def test_extract_fullcontext_mixed_rejects_japanese_inside_english_word():
+    with tempfile.TemporaryDirectory() as d:
+        path = _write_variant(d, [("<text>ti</text>", "<text>ち</text>")])
+        with pytest.raises(WordGroupingError):
+            pysinsy.extract_fullcontext_mixed(path)

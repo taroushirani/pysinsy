@@ -176,11 +176,15 @@ cdef class Sinsy(object):
         cdef size_t size = recs.size()
         cdef size_t i
         cdef note_collector.NoteRecord rec
+        cdef bytes lyric
         notes = []
         for i in range(size):
             rec = recs[i]
+            lyric = rec.lyric
             notes.append({
-                "lyric": rec.lyric,
+                # Lyrics may be non-ASCII (e.g. Japanese); the module-wide
+                # c_string_encoding is ascii, so decode explicitly.
+                "lyric": lyric.decode("utf-8"),
                 "syllabic": rec.syllabic,
                 "duration": rec.duration,
                 "is_rest": rec.isRest,

@@ -22,12 +22,19 @@ class Word:
     fragments: List[NoteFragment]
 
 
-def group_notes_into_words(notes) -> List[Word]:
+def group_notes_into_words(notes, skip=None) -> List[Word]:
     """Group notes (as returned by Sinsy.getNotes()) into words, using each
     note's syllabic value (single/begin/middle/end) to find word boundaries.
 
     Rests and lyric-less notes (e.g. tied continuation notes) are skipped
     without breaking an open word.
+
+    Args:
+        notes: notes as returned by Sinsy.getNotes().
+        skip (callable, optional): ``skip(lyric) -> bool``; notes whose lyric
+            it accepts (e.g. Japanese lyrics in a mixed-language score) are
+            left out of the words. Such a note inside an open word raises
+            WordGroupingError, since an English word cannot span it.
     """
     words: List[Word] = []
     current: Optional[List[NoteFragment]] = None
@@ -37,6 +44,16 @@ def group_notes_into_words(notes) -> List[Word]:
             continue
         lyric = note.get("lyric", "")
         if not lyric:
+            continue
+        if skip is not None and skip(lyric):
+            if current is not None:
+                raise WordGroupingError(
+                    "Note {0} ('{1}') is not an English lyric, but it appears "
+                    "inside an English word opened at note {2} that was never "
+                    "closed with syllabic='end'.".format(
+                        note_index, lyric, current[0].note_index
+                    )
+                )
             continue
 
         syllabic = note.get("syllabic", SYLLABIC_SINGLE)

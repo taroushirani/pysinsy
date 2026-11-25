@@ -1,3 +1,5 @@
+import re
+
 from .dictionary import build_temp_dic_dir, compute_fragment_table
 from .errors import DictionaryConflictError, SyllableCountMismatchError, WordGroupingError
 from .overrides import load_overrides
@@ -5,10 +7,24 @@ from .wordgrouping import group_notes_into_words
 
 __all__ = [
     "extract_fullcontext_english",
+    "extract_fullcontext_mixed",
+    "is_english_lyric",
     "DictionaryConflictError",
     "SyllableCountMismatchError",
     "WordGroupingError",
 ]
+
+
+# Kana, CJK ideographs and full-width forms: any of these makes a lyric
+# Japanese, whatever else it contains.
+_JAPANESE_CHARS = re.compile("[\u3040-\u30ff\u3400-\u9fff\uf900-\ufaff\uff00-\uffef]")
+_LATIN_LETTERS = re.compile("[A-Za-z]")
+
+
+def is_english_lyric(lyric):
+    """True if a note lyric is English: it has a Latin letter and no Japanese
+    (kana / kanji / full-width) character."""
+    return bool(_LATIN_LETTERS.search(lyric)) and not _JAPANESE_CHARS.search(lyric)
 
 
 def extract_fullcontext_english(xml_path, overrides_path=None):
@@ -42,6 +58,58 @@ def extract_fullcontext_english(xml_path, overrides_path=None):
     with build_temp_dic_dir(fragment_table) as dic_dir:
         if not sinsy.setLanguages("e", dic_dir):
             raise RuntimeError("Failed to configure English dictionary/config for sinsy")
+        labels = sinsy.createLabelData(False, 1, 1).getData()
+
+    sinsy.clearScore()
+    return labels
+
+
+def extract_fullcontext_mixed(xml_path, overrides_path=None, japanese_dic_dir=None):
+    """Extract HTS full-context labels for a MusicXML file whose lyrics mix
+    Japanese and English, note by note.
+
+    A note is English if its lyric passes :func:`is_english_lyric`; those
+    notes go through the same word grouping / G2P as
+    :func:`extract_fullcontext_english`, and every other note is left to
+    sinsy's Japanese dictionary. Each syllable's label carries its own
+    language (b4: JPN or ENG). A score with no English lyric gives the same
+    labels as :func:`pysinsy.extract_fullcontext`.
+
+    Args:
+        xml_path (str): Path to a MusicXML file.
+        overrides_path (str, optional): Path to a TSV file of manual
+            word -> syllable-phoneme overrides, checked before g2p_en.
+        japanese_dic_dir (str, optional): Directory holding sinsy's Japanese
+            dictionary; defaults to the bundled one.
+
+    Returns:
+        list of str: HTS full-context label lines.
+
+    Raises:
+        WordGroupingError: malformed syllabic sequence among the English
+            notes, or a Japanese note inside an open English word.
+        SyllableCountMismatchError, DictionaryConflictError: as in
+            :func:`extract_fullcontext_english`.
+    """
+    from .. import get_default_dic_dir
+    from ..sinsy import Sinsy
+
+    if japanese_dic_dir is None:
+        japanese_dic_dir = get_default_dic_dir()
+
+    sinsy = Sinsy()
+    sinsy.loadScoreFromMusicXML(xml_path)
+    notes = sinsy.getNotes()
+    words = group_notes_into_words(notes, skip=lambda lyric: not is_english_lyric(lyric))
+    overrides = load_overrides(overrides_path)
+    fragment_table = compute_fragment_table(words, overrides)
+
+    # "je": sinsy tries the Japanese dictionary first and gives the English
+    # one only the notes it could not convert. The Japanese table has no
+    # Latin-letter entries, so English lyrics always fall through to it.
+    with build_temp_dic_dir(fragment_table, japanese_dic_dir=japanese_dic_dir) as dic_dir:
+        if not sinsy.setLanguages("je", dic_dir):
+            raise RuntimeError("Failed to configure Japanese+English dictionaries for sinsy")
         labels = sinsy.createLabelData(False, 1, 1).getData()
 
     sinsy.clearScore()
