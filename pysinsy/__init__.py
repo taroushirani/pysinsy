@@ -80,7 +80,9 @@ def extract_fullcontext(xml: str) -> list:
     return labels
 
 
-def extract_fullcontext_english(xml_path: str, overrides_path: str = None) -> list:
+def extract_fullcontext_english(
+    xml_path: str, overrides_path: str = None, verbose: bool = False
+) -> list:
     """Extract full-context labels from a music XML file with English lyrics
 
     This is a thin re-export of :func:`pysinsy.english.extract_fullcontext_english`,
@@ -91,17 +93,22 @@ def extract_fullcontext_english(xml_path: str, overrides_path: str = None) -> li
         xml_path (str): Path to musicxml file.
         overrides_path (str, optional): Path to a TSV file of manual
             word -> syllable-phoneme overrides.
+        verbose (bool): print each word's phonemes and their source, and
+            every problem found by measure, to stderr first.
 
     Returns:
         list: list of full contexts
     """
     from .english import extract_fullcontext_english as _impl
 
-    return _impl(xml_path, overrides_path=overrides_path)
+    return _impl(xml_path, overrides_path=overrides_path, verbose=verbose)
 
 
 def extract_fullcontext_mixed(
-    xml_path: str, overrides_path: str = None, japanese_dic_dir: str = None
+    xml_path: str,
+    overrides_path: str = None,
+    japanese_dic_dir: str = None,
+    verbose: bool = False,
 ) -> list:
     """Extract full-context labels from a music XML file whose lyrics mix
     Japanese and English note by note
@@ -117,6 +124,7 @@ def extract_fullcontext_mixed(
             word -> syllable-phoneme overrides.
         japanese_dic_dir (str, optional): sinsy's Japanese dictionary
             directory; defaults to the bundled one.
+        verbose (bool): as in :func:`extract_fullcontext_english`.
 
     Returns:
         list: list of full contexts
@@ -124,5 +132,8 @@ def extract_fullcontext_mixed(
     from .english import extract_fullcontext_mixed as _impl
 
     return _impl(
-        xml_path, overrides_path=overrides_path, japanese_dic_dir=japanese_dic_dir
+        xml_path,
+        overrides_path=overrides_path,
+        japanese_dic_dir=japanese_dic_dir,
+        verbose=verbose,
     )

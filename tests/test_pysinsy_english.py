@@ -249,3 +249,66 @@ def test_rename_lyrics_refuses_unmatched_score():
         out = os.path.join(d, "out.xml")
         assert not rename_lyrics(FIXTURE, notes, {0: "Sing_2"}, out)
         assert not os.path.exists(out)
+
+
+def test_errors_name_the_measure():
+    with tempfile.TemporaryDirectory() as d:
+        # "ful" opens a word that is never closed (song ends with "the song").
+        path = _write_variant(d, [("<syllabic>end</syllabic>\n          <text>ful</text>", "<syllabic>middle</syllabic>\n          <text>ful</text>")])
+        with pytest.raises(WordGroupingError, match=r"^measures 1, 2: The word 'beautiful\.\.\.'"):
+            pysinsy.extract_fullcontext_english(path)
+
+        path = _write_variant(d, [("<text>Sing</text>", "<text>Singing</text>")])
+        with pytest.raises(SyllableCountMismatchError, match=r"^measure 1: The word 'Singing' is sung on 1 note"):
+            pysinsy.extract_fullcontext_english(path)
+
+
+def test_check_score_reports_words_and_all_problems():
+    from pysinsy.english import check_score, format_report, to_overrides_tsv
+
+    with tempfile.TemporaryDirectory() as d:
+        overrides_path = os.path.join(d, "overrides.tsv")
+        with open(overrides_path, "w") as f:
+            f.write("song\tS AA1 NG\n")
+        path = _write_variant(
+            d,
+            [
+                ("<text>Sing</text>", "<text>Singing</text>"),  # 2 vowels on 1 note
+                ("<text>the</text>", "<text>the’</text>"),  # curly apostrophe
+            ],
+        )
+        report = check_score(path, overrides_path=overrides_path)
+
+    assert not report.ok
+    by_word = {w.text: w for w in report.words}
+    assert by_word["beautiful"].source == "g2p"
+    assert by_word["beautiful"].syllables == [["B", "Y", "UW1"], ["T", "AH0"], ["F", "AH0", "L"]]
+    assert by_word["song"].source == "override"
+    assert by_word["Singing"].syllables is None
+    assert [(i.level, i.measures) for i in report.issues] == [("error", ["1"]), ("warning", ["2"])]
+
+    text = format_report(report)
+    assert "beau-ti-ful" in text and "1 error(s), 1 warning(s)" in text
+    assert "# singing\tS IH1 NG IH0 NG\t# needs 1 syllable(s)" in to_overrides_tsv(report)
+
+
+def test_check_score_flags_lyricless_and_chord_notes():
+    from pysinsy.english import check_score
+
+    with tempfile.TemporaryDirectory() as d:
+        path = _write_variant(
+            d,
+            [
+                ('<lyric number="1">\n          <syllabic>single</syllabic>\n          <text>the</text>\n        </lyric>', ""),
+            ],
+        )
+        report = check_score(path)
+    assert report.ok
+    assert [i.measures for i in report.issues] == [["2"]]
+    assert "'xx'" in report.issues[0].message
+
+
+def test_verbose_prints_report(capsys):
+    pysinsy.extract_fullcontext_english(FIXTURE, verbose=True)
+    err = capsys.readouterr().err
+    assert "beau-ti-ful" in err and "B Y UW1 . T AH0 . F AH0 L" in err

@@ -1,10 +1,13 @@
 import os
 import re
+import sys
 import tempfile
+from contextlib import contextmanager
 
 from .dictionary import assign_fragment_keys, build_temp_dic_dir, compute_fragment_table
 from .errors import DictionaryConflictError, SyllableCountMismatchError, WordGroupingError
 from .overrides import load_overrides
+from .report import ScoreReport, check_score, format_report, locate, to_overrides_tsv
 from .score_rewrite import rename_lyrics
 from .wordgrouping import group_notes_into_words
 
@@ -12,6 +15,10 @@ __all__ = [
     "extract_fullcontext_english",
     "extract_fullcontext_mixed",
     "is_english_lyric",
+    "check_score",
+    "format_report",
+    "to_overrides_tsv",
+    "ScoreReport",
     "DictionaryConflictError",
     "SyllableCountMismatchError",
     "WordGroupingError",
@@ -28,6 +35,23 @@ def is_english_lyric(lyric):
     """True if a note lyric is English: it has a Latin letter and no Japanese
     (kana / kanji / full-width) character."""
     return bool(_LATIN_LETTERS.search(lyric)) and not _JAPANESE_CHARS.search(lyric)
+
+
+@contextmanager
+def _located_errors(xml_path, notes):
+    """Add the measure numbers of the offending notes to conversion errors."""
+    try:
+        yield
+    except (WordGroupingError, SyllableCountMismatchError) as e:
+        where = locate(xml_path, notes, e.note_indices or [])
+        if where:
+            e.args = ("{0}: {1}".format(where, e.args[0]),) + e.args[1:]
+        raise
+
+
+def _print_report(xml_path, overrides_path, mixed):
+    report = check_score(xml_path, overrides_path=overrides_path, mixed=mixed)
+    print(format_report(report), file=sys.stderr)
 
 
 def _resolve_fragments(sinsy, xml_path, notes, words, overrides, tmp_dir):
@@ -50,7 +74,7 @@ def _resolve_fragments(sinsy, xml_path, notes, words, overrides, tmp_dir):
     return table
 
 
-def extract_fullcontext_english(xml_path, overrides_path=None):
+def extract_fullcontext_english(xml_path, overrides_path=None, verbose=False):
     """Extract HTS full-context labels for a MusicXML file with English
     lyrics (words split across notes via <lyric>/<syllabic>).
 
@@ -58,6 +82,9 @@ def extract_fullcontext_english(xml_path, overrides_path=None):
         xml_path (str): Path to a MusicXML file with English lyrics.
         overrides_path (str, optional): Path to a TSV file of manual
             word -> syllable-phoneme overrides, checked before g2p_en.
+        verbose (bool): print a report of the score to stderr first: each
+            word's syllable phonemes and their source, and every problem
+            found by measure (see :func:`check_score`).
 
     Returns:
         list of str: HTS full-context label lines.
@@ -73,14 +100,18 @@ def extract_fullcontext_english(xml_path, overrides_path=None):
     """
     from ..sinsy import Sinsy  # local import: avoid a cycle with pysinsy/__init__.py
 
+    if verbose:
+        _print_report(xml_path, overrides_path, mixed=False)
+
     sinsy = Sinsy()  # a fresh instance; the shared _global_sinsy dictionary differs per song
     sinsy.loadScoreFromMusicXML(xml_path)
     notes = sinsy.getNotes()
-    words = group_notes_into_words(notes)
     overrides = load_overrides(overrides_path)
 
     with tempfile.TemporaryDirectory(prefix="pysinsy_score_") as tmp_dir:
-        fragment_table = _resolve_fragments(sinsy, xml_path, notes, words, overrides, tmp_dir)
+        with _located_errors(xml_path, notes):
+            words = group_notes_into_words(notes)
+            fragment_table = _resolve_fragments(sinsy, xml_path, notes, words, overrides, tmp_dir)
         with build_temp_dic_dir(fragment_table) as dic_dir:
             if not sinsy.setLanguages("e", dic_dir):
                 raise RuntimeError("Failed to configure English dictionary/config for sinsy")
@@ -90,7 +121,7 @@ def extract_fullcontext_english(xml_path, overrides_path=None):
     return labels
 
 
-def extract_fullcontext_mixed(xml_path, overrides_path=None, japanese_dic_dir=None):
+def extract_fullcontext_mixed(xml_path, overrides_path=None, japanese_dic_dir=None, verbose=False):
     """Extract HTS full-context labels for a MusicXML file whose lyrics mix
     Japanese and English, note by note.
 
@@ -107,6 +138,7 @@ def extract_fullcontext_mixed(xml_path, overrides_path=None, japanese_dic_dir=No
             word -> syllable-phoneme overrides, checked before g2p_en.
         japanese_dic_dir (str, optional): Directory holding sinsy's Japanese
             dictionary; defaults to the bundled one.
+        verbose (bool): as in :func:`extract_fullcontext_english`.
 
     Returns:
         list of str: HTS full-context label lines.
@@ -123,17 +155,22 @@ def extract_fullcontext_mixed(xml_path, overrides_path=None, japanese_dic_dir=No
     if japanese_dic_dir is None:
         japanese_dic_dir = get_default_dic_dir()
 
+    if verbose:
+        _print_report(xml_path, overrides_path, mixed=True)
+
     sinsy = Sinsy()
     sinsy.loadScoreFromMusicXML(xml_path)
     notes = sinsy.getNotes()
-    words = group_notes_into_words(notes, skip=lambda lyric: not is_english_lyric(lyric))
+    with _located_errors(xml_path, notes):
+        words = group_notes_into_words(notes, skip=lambda lyric: not is_english_lyric(lyric))
     overrides = load_overrides(overrides_path)
 
     # "je": sinsy tries the Japanese dictionary first and gives the English
     # one only the notes it could not convert. The Japanese table has no
     # Latin-letter entries, so English lyrics always fall through to it.
     with tempfile.TemporaryDirectory(prefix="pysinsy_score_") as tmp_dir:
-        fragment_table = _resolve_fragments(sinsy, xml_path, notes, words, overrides, tmp_dir)
+        with _located_errors(xml_path, notes):
+            fragment_table = _resolve_fragments(sinsy, xml_path, notes, words, overrides, tmp_dir)
         with build_temp_dic_dir(fragment_table, japanese_dic_dir=japanese_dic_dir) as dic_dir:
             if not sinsy.setLanguages("je", dic_dir):
                 raise RuntimeError("Failed to configure Japanese+English dictionaries for sinsy")

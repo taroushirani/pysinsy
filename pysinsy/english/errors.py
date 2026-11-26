@@ -1,6 +1,10 @@
 class WordGroupingError(ValueError):
     """Raised when a MusicXML syllabic (begin/middle/end) sequence is malformed."""
 
+    def __init__(self, message, note_indices=None):
+        self.note_indices = list(note_indices or [])
+        super().__init__(message)
+
 
 class SyllableCountMismatchError(ValueError):
     """Raised when the number of syllables a word spans in the score doesn't
@@ -13,17 +17,19 @@ class SyllableCountMismatchError(ValueError):
         self.nucleus_count = nucleus_count
         self.note_indices = note_indices
         self.source = source
+        if source == "override":
+            reading = "its override entry has {0} syllable(s) ({1})".format(
+                nucleus_count, " ".join(phonemes)
+            )
+        elif phonemes:
+            reading = "g2p reads it as {0}, with {1} vowel(s)".format(" ".join(phonemes), nucleus_count)
+        else:
+            reading = "g2p gives no phonemes for it"
         super().__init__(
-            "Syllable count mismatch for word '{word}' (source={source}): "
-            "score expects {expected} syllable(s) (notes {note_indices}), "
-            "but phonemes {phonemes} contain {nucleus_count} vowel nucleus/nuclei. "
-            "Fix the score's syllabic tags or supply an override entry for this word.".format(
-                word=word,
-                source=source,
-                expected=expected,
-                note_indices=note_indices,
-                phonemes=phonemes,
-                nucleus_count=nucleus_count,
+            "The word '{word}' is sung on {expected} note(s), but {reading}. Add an "
+            "override line that splits it into {expected} syllable(s) (separated by "
+            "' . '), or fix the score's notes / syllabic.".format(
+                word=word, expected=expected, reading=reading
             )
         )
 

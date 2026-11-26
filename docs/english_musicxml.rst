@@ -139,14 +139,47 @@ MuseScore 4 を前提にする。3 で書いた楽譜も同じ注意で変換で
 - ファイル → 書き出し → MusicXML で、**非圧縮 (.musicxml)** を選ぶ。
 
 確認
-  変換後に ``xx`` が無いことと、最後のラベルの終了時刻が曲の長さと合うことを見る。
+  変換する前に下の「楽譜のチェック」を通す。上の注意点の大半は警告として出る。
 
-  .. code:: python
+楽譜のチェック (詳細出力)
+--------------------------
 
-     labels = pysinsy.extract_fullcontext_english("song.musicxml")
-     phones = [l.split("-")[1].split("+")[0] for l in labels]
-     assert "xx" not in phones, [i for i, p in enumerate(phones) if p == "xx"]
-     print(int(labels[-1].split()[1]) / 1e7, "s")
+単語ごとの読みとその出所、楽譜の問題点を小節番号付きで一覧にする。
+
+.. code::
+
+   python -m pysinsy.english song.musicxml --overrides my_overrides.tsv [--mixed]
+
+.. code::
+
+   measure  word      source    syllables
+   1        beau-ti   g2p       B OW1 . T IY0
+   2        lo-ver    override  L AH1 . V ER0
+   4        gizmo     g2p       ERROR (see below)
+
+   WARNING measure 2: Note without a lyric; it becomes the phoneme 'xx'. ...
+   ERROR   measure 4: The word 'gizmo' is sung on 1 note(s), but g2p reads it as G IH1 Z M OW2, with 2 vowel(s). ...
+   1 error(s), 1 warning(s)
+
+- ``source``: ``override`` (``--overrides`` のファイル)、``default`` (同梱の既定値)、``g2p``。
+- ERROR は変換が失敗する原因。WARNING は変換は通るがラベルが黙っておかしくなる箇所
+  (歌詞なしの音符・和音・voice 2 以降・2 番の歌詞・小節からあふれた音符・曲がったアポストロフィ・
+  全角英字・テンポ記号なし・複数パート)。
+- エラーがあると終了コード 1。``--problems-only`` で単語の表を省く。
+- ``--overrides-template out.tsv`` (``-`` で標準出力) で、g2p で読んだ単語を上書き辞書の形式で書き出す。
+  失敗した単語は ``# gizmo<TAB>G IH1 Z M OW2<TAB># needs 1 syllable(s)`` とコメントで出るので、
+  直してコメントを外し、上書き辞書に足す。
+
+Python からは ``check_score()`` / ``format_report()``、または変換時に ``verbose=True``
+(同じ一覧を標準エラーに出す)。変換時の例外メッセージにも小節番号が付く。
+
+.. code:: python
+
+   labels = pysinsy.extract_fullcontext_english("song.musicxml", overrides_path="my_overrides.tsv", verbose=True)
+
+作業の流れ: MuseScore で書き出す → チェック → ERROR は上書き辞書か楽譜、WARNING は楽譜を直す →
+ERROR と WARNING が無くなるまで繰り返す → 変換。g2p の読み違いはエラーにならないので、
+単語の表の ``g2p`` の行は目で確かめる。
 
 日英混在 (``extract_fullcontext_mixed``)
 ----------------------------------------
