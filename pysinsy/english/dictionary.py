@@ -34,6 +34,47 @@ def _resolve_word_syllables(word, k, note_indices, overrides):
     return split_into_syllables(phonemes, k, word, note_indices)
 
 
+def assign_fragment_keys(words, overrides):
+    """Resolve each word's syllable phonemes and give every distinct
+    (fragment text, phonemes) pair its own dictionary key.
+
+    The first reading of a fragment keeps the fragment text as its key. A
+    later word that needs a different reading for the same text gets a new
+    key (``<text>_<n>``), and the notes that must use it are returned, so the
+    caller can rename those notes' lyrics in the score.
+
+    Returns:
+        tuple: ``(table, renames)``, where ``table`` maps key -> phoneme list
+        and ``renames`` maps note index -> key (only for renamed notes).
+    """
+    table = {}
+    variants = {}  # fragment text -> {tuple(phonemes): key}
+    renames = {}
+
+    for word in words:
+        k = len(word.fragments)
+        note_indices = [f.note_index for f in word.fragments]
+        syllables = _resolve_word_syllables(word.text, k, note_indices, overrides)
+
+        for fragment, syllable_phonemes in zip(word.fragments, syllables):
+            text = fragment.lyric
+            seen = variants.setdefault(text, {})
+            reading = tuple(syllable_phonemes)
+            if reading not in seen:
+                key = text
+                n = len(seen) + 1
+                while key in table:  # taken by another reading or a renamed key
+                    key = "{0}_{1}".format(text, n)
+                    n += 1
+                seen[reading] = key
+                table[key] = list(syllable_phonemes)
+            key = seen[reading]
+            if key != text:
+                renames[fragment.note_index] = key
+
+    return table, renames
+
+
 def compute_fragment_table(words, overrides):
     """Resolve each word's syllable phonemes and build a fragment-text ->
     phoneme-list mapping (one entry per distinct note-level lyric fragment).

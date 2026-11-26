@@ -7,7 +7,7 @@ import pytest
 pytest.importorskip("g2p_en")
 
 import pysinsy
-from pysinsy.english.dictionary import compute_fragment_table
+from pysinsy.english.dictionary import assign_fragment_keys, compute_fragment_table
 from pysinsy.english.errors import (
     DictionaryConflictError,
     SyllableCountMismatchError,
@@ -204,3 +204,48 @@ def test_extract_fullcontext_mixed_rejects_japanese_inside_english_word():
         path = _write_variant(d, [("<text>ti</text>", "<text>ち</text>")])
         with pytest.raises(WordGroupingError):
             pysinsy.extract_fullcontext_mixed(path)
+
+
+def test_assign_fragment_keys_gives_each_reading_its_own_key():
+    word_a = Word(text="foo", fragments=[NoteFragment(0, "foo", SYLLABIC_SINGLE)])
+    word_b = Word(
+        text="foobar",
+        fragments=[
+            NoteFragment(1, "foo", SYLLABIC_BEGIN),
+            NoteFragment(2, "bar", SYLLABIC_END),
+        ],
+    )
+    word_c = Word(text="foo", fragments=[NoteFragment(3, "foo", SYLLABIC_SINGLE)])
+    overrides = {
+        "foo": [["F", "UW1"]],
+        "foobar": [["F", "UW1", "B"], ["AA1", "R"]],
+    }
+    table, renames = assign_fragment_keys([word_a, word_b, word_c], overrides)
+    assert table == {"foo": ["F", "UW1"], "foo_2": ["F", "UW1", "B"], "bar": ["AA1", "R"]}
+    assert renames == {1: "foo_2"}
+
+
+def test_extract_fullcontext_english_resolves_fragment_with_two_readings():
+    # "ful" ends "beautiful" (F AH0 L) and is also sung alone (F UH1 L).
+    with tempfile.TemporaryDirectory() as d:
+        overrides_path = os.path.join(d, "overrides.tsv")
+        with open(overrides_path, "w") as f:
+            f.write("ful\tF UH1 L\n")
+        path = _write_variant(d, [("<text>the</text>", "<text>ful</text>")])
+        labels = pysinsy.extract_fullcontext_english(path, overrides_path=overrides_path)
+        phonemes = [_phoneme_of(l) for l in labels if _phoneme_of(l) != "pau"]
+        assert phonemes[phonemes.index("T") :][:8] == ["T", "AH0", "F", "AH0", "L", "F", "UH1", "L"]
+
+        # Same labels as when the score spells the two fragments differently.
+        respelled = _write_variant(d, [("<text>the</text>", "<text>Ful</text>")])
+        assert pysinsy.extract_fullcontext_english(respelled, overrides_path=overrides_path) == labels
+
+
+def test_rename_lyrics_refuses_unmatched_score():
+    from pysinsy.english.score_rewrite import rename_lyrics
+
+    notes = [{"lyric": "Sing", "is_rest": False}]  # the fixture has six lyrics
+    with tempfile.TemporaryDirectory() as d:
+        out = os.path.join(d, "out.xml")
+        assert not rename_lyrics(FIXTURE, notes, {0: "Sing_2"}, out)
+        assert not os.path.exists(out)

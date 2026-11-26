@@ -42,7 +42,8 @@ class DictionaryConflictError(ValueError):
         super().__init__(
             "Fragment '{fragment}' requires different phonemes in different words: "
             "{phonemes_a} (from '{word_a}') vs {phonemes_b} (from '{word_b}'). "
-            "Supply an override entry that applies uniformly to this spelling.".format(
+            "The score's notes could not be matched to rename these fragments "
+            "apart automatically; change one of the spellings (e.g. its case).".format(
                 fragment=fragment,
                 phonemes_a=phonemes_a,
                 word_a=word_a,

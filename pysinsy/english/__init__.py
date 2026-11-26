@@ -1,8 +1,11 @@
+import os
 import re
+import tempfile
 
-from .dictionary import build_temp_dic_dir, compute_fragment_table
+from .dictionary import assign_fragment_keys, build_temp_dic_dir, compute_fragment_table
 from .errors import DictionaryConflictError, SyllableCountMismatchError, WordGroupingError
 from .overrides import load_overrides
+from .score_rewrite import rename_lyrics
 from .wordgrouping import group_notes_into_words
 
 __all__ = [
@@ -27,6 +30,26 @@ def is_english_lyric(lyric):
     return bool(_LATIN_LETTERS.search(lyric)) and not _JAPANESE_CHARS.search(lyric)
 
 
+def _resolve_fragments(sinsy, xml_path, notes, words, overrides, tmp_dir):
+    """Build the fragment table. A fragment text that needs two readings in
+    this song gets one key per reading: the score is copied with the
+    affected notes' lyrics renamed, and sinsy reloads the copy.
+
+    Raises:
+        DictionaryConflictError: a fragment needs two readings, but the
+            score's notes could not be matched to rename them.
+    """
+    table, renames = assign_fragment_keys(words, overrides)
+    if renames:
+        renamed_path = os.path.join(tmp_dir, "renamed.xml")
+        if not rename_lyrics(xml_path, notes, renames, renamed_path):
+            compute_fragment_table(words, overrides)  # raises DictionaryConflictError
+        sinsy.clearScore()
+        if not sinsy.loadScoreFromMusicXML(renamed_path):
+            raise RuntimeError("Failed to reload the score with renamed lyrics")
+    return table
+
+
 def extract_fullcontext_english(xml_path, overrides_path=None):
     """Extract HTS full-context labels for a MusicXML file with English
     lyrics (words split across notes via <lyric>/<syllabic>).
@@ -44,7 +67,9 @@ def extract_fullcontext_english(xml_path, overrides_path=None):
         SyllableCountMismatchError: a word's G2P syllable count doesn't
             match how many notes it spans in the score.
         DictionaryConflictError: the same lyric fragment text requires
-            different phonemes in two different words in this song.
+            different phonemes in two different words in this song, and the
+            score's notes could not be matched to rename them apart (a
+            fragment with two readings is otherwise handled automatically).
     """
     from ..sinsy import Sinsy  # local import: avoid a cycle with pysinsy/__init__.py
 
@@ -53,12 +78,13 @@ def extract_fullcontext_english(xml_path, overrides_path=None):
     notes = sinsy.getNotes()
     words = group_notes_into_words(notes)
     overrides = load_overrides(overrides_path)
-    fragment_table = compute_fragment_table(words, overrides)
 
-    with build_temp_dic_dir(fragment_table) as dic_dir:
-        if not sinsy.setLanguages("e", dic_dir):
-            raise RuntimeError("Failed to configure English dictionary/config for sinsy")
-        labels = sinsy.createLabelData(False, 1, 1).getData()
+    with tempfile.TemporaryDirectory(prefix="pysinsy_score_") as tmp_dir:
+        fragment_table = _resolve_fragments(sinsy, xml_path, notes, words, overrides, tmp_dir)
+        with build_temp_dic_dir(fragment_table) as dic_dir:
+            if not sinsy.setLanguages("e", dic_dir):
+                raise RuntimeError("Failed to configure English dictionary/config for sinsy")
+            labels = sinsy.createLabelData(False, 1, 1).getData()
 
     sinsy.clearScore()
     return labels
@@ -102,15 +128,16 @@ def extract_fullcontext_mixed(xml_path, overrides_path=None, japanese_dic_dir=No
     notes = sinsy.getNotes()
     words = group_notes_into_words(notes, skip=lambda lyric: not is_english_lyric(lyric))
     overrides = load_overrides(overrides_path)
-    fragment_table = compute_fragment_table(words, overrides)
 
     # "je": sinsy tries the Japanese dictionary first and gives the English
     # one only the notes it could not convert. The Japanese table has no
     # Latin-letter entries, so English lyrics always fall through to it.
-    with build_temp_dic_dir(fragment_table, japanese_dic_dir=japanese_dic_dir) as dic_dir:
-        if not sinsy.setLanguages("je", dic_dir):
-            raise RuntimeError("Failed to configure Japanese+English dictionaries for sinsy")
-        labels = sinsy.createLabelData(False, 1, 1).getData()
+    with tempfile.TemporaryDirectory(prefix="pysinsy_score_") as tmp_dir:
+        fragment_table = _resolve_fragments(sinsy, xml_path, notes, words, overrides, tmp_dir)
+        with build_temp_dic_dir(fragment_table, japanese_dic_dir=japanese_dic_dir) as dic_dir:
+            if not sinsy.setLanguages("je", dic_dir):
+                raise RuntimeError("Failed to configure Japanese+English dictionaries for sinsy")
+            labels = sinsy.createLabelData(False, 1, 1).getData()
 
     sinsy.clearScore()
     return labels
