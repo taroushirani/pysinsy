@@ -29,6 +29,12 @@ The latest release is availabe on pypi. You can install it by:
 Please check the usage through the demo notebook.
 
 .. toctree::
+   :maxdepth: 1
+   :caption: Guides
+
+   english_musicxml
+
+.. toctree::
   :maxdepth: 2
   :caption: Package reference
 
