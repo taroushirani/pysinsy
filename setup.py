@@ -151,6 +151,9 @@ setup(
     package_data={"": ["htsvoice/*", "_dic/*", "english/overrides/*.tsv"]},
     ext_modules=ext_modules,
     cmdclass=cmdclass,
+    entry_points={
+        "console_scripts": ["musicxml2lab = pysinsy.cli:main"],
+    },
     install_requires=[
         "numpy >= 1.8.0",
         "cython >= " + min_cython_ver,

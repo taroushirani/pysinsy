@@ -17,6 +17,20 @@ MusicXML の書き方をまとめる。挙動は ``mixed_lang_support`` ブラ�
    labels = pysinsy.extract_fullcontext_english("song.xml", overrides_path="my_overrides.tsv")
    labels = pysinsy.extract_fullcontext_mixed("song.xml")   # 日英混在
 
+コマンドラインからは ``musicxml2lab`` (``python -m pysinsy`` も同じ) で
+``.lab`` ファイルに書き出せる。中身は ``extract_fullcontext_mixed()`` の結果なので、
+日本語だけ・英語だけの楽譜にも使える。
+
+.. code::
+
+   musicxml2lab song.musicxml                  # song.lab を書く
+   musicxml2lab song.musicxml -o out.lab --overrides my_overrides.tsv
+   musicxml2lab song.musicxml -o -             # 標準出力
+   musicxml2lab scores/ -o labels/ [-r]        # ディレクトリ内の *.xml / *.musicxml を一括変換
+
+既存の出力は ``-f`` を付けないと上書きしない。``-v`` で単語ごとの読みと問題点を標準エラーに出す。
+変換できない楽譜があってもほかの楽譜は書き出し、終了コード 1 で終わる。
+
 変換の流れ: ``<syllabic>`` で音符を単語にまとめる → 単語を g2p_en (または上書き辞書) で
 ARPAbet にする → 母音の数で音節に分け、音符に 1 音節ずつ割り当てる。
 
