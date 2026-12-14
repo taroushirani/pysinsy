@@ -1,5 +1,6 @@
 # coding: utf-8
 
+import re
 from os.path import dirname, join
 
 import pysinsy
@@ -80,5 +81,40 @@ def test_breath_mark_near_rest():
     # breath mark attached directly to a rest note
     rest_br_idx = phonemes.index("br", a_idx + 2)
     assert phonemes[rest_br_idx - 1] == "pau"
+
+    sinsy.clearScore()
+
+
+def test_long_note_fast_tempo():
+    # long_note_fast_tempo.xml is written at 215 bpm and has a note tied over
+    # four measures (324/96 of a whole note). "limitFlag" limits these values
+    # to the ranges the original sinsy uses.
+    xml_path = join(DATA_DIR, "long_note_fast_tempo.xml")
+
+    sinsy = pysinsy.sinsy.Sinsy()
+    assert sinsy.setLanguages("j", pysinsy.get_default_dic_dir())
+    assert sinsy.loadScoreFromMusicXML(xml_path)
+
+    def get_fields(labels, phoneme):
+        (line,) = [x for x in labels if f"-{phoneme}+" in x.split()[-1]]
+        # (tempo, length in 1/100 sec, length in 1/96 of a whole note)
+        patterns = {
+            "D": r"/D:.*?%([^|]+)\|[^&]+&([^;]+);([^-]+)-",
+            "E": r"/E:.*?~([^!]+)![^@]+@([^#]+)#([^+]+)\+",
+            "F": r"/F:.*?\$([^$]+)\$[^+]+\+([^%]+)%([^;]+);",
+        }
+        return {k: re.search(p, line).groups() for k, p in patterns.items()}
+
+    actual = ("215", "376", "324")
+    limited = ("199", "376", "199")
+
+    labels = sinsy.createLabelData(False, 1, 1).getData()
+    assert get_fields(labels, "a")["E"] == actual
+    assert get_fields(labels, "i")["D"] == actual
+    assert labels == pysinsy.extract_fullcontext(xml_path)
+
+    labels = sinsy.createLabelData(False, 1, 1, limitFlag=True).getData()
+    assert get_fields(labels, "a")["E"] == limited
+    assert get_fields(labels, "i")["D"] == limited
 
     sinsy.clearScore()

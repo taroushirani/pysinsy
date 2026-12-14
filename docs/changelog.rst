@@ -4,6 +4,10 @@ Change log
 v0.0.5 <2022-xx-xx>
 -------------------
 
+* Labels now carry the actual tempo and note length. They used to be limited to
+  199 bpm, 4.99 sec and 199/96. Pass ``limitFlag=True`` to
+  ``Sinsy.createLabelData`` to get the limited values. Synthesis is not affected.
+
 v0.0.4 <2022-03-21>
 -------------------
 

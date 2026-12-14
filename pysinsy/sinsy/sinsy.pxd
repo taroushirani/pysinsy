@@ -28,7 +28,7 @@ cdef extern from "sinsy.h" namespace "sinsy":
       bool setAlpha(double alpha)
       bool setVolume(double volume)
 
-      LabelStrings* createLabelData(bool monophoneFlag, int overwriteEnableFlag, int timeFlag)
+      LabelStrings* createLabelData(bool monophoneFlag, int overwriteEnableFlag, int timeFlag, bool limitFlag)
 
       bool synthesize(SynthCondition* condition)
       bool stop()

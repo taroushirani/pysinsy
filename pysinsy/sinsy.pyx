@@ -114,19 +114,24 @@ cdef class Sinsy(object):
         """
         return self.ptr.setVolume(volume)
 
-    def createLabelData(self, monophoneFlag=False, overwriteEnableFlag=1, timeFlag=1):
+    def createLabelData(self, monophoneFlag=False, overwriteEnableFlag=1, timeFlag=1,
+                        limitFlag=False):
         """Create labels
 
         Args:
             monophoneFlag (bool): Monophone or full-context
             overwriteEnableFlag (int): Overrite or not
             timeFlag (int): with time or not.
+            limitFlag (bool): If True, limit the tempo and the length of notes to
+                199 bpm (d5/e5/f5), 4.99 sec (d7/e7/f7) and 199/96 (d8/e8/f8), as
+                the original sinsy does. By default the actual values are written.
+                :meth:`synthesize` always uses the limited values.
 
         Returns:
             LabelStrings: labels
         """
         cdef label_strings.LabelStrings* p
-        p = self.ptr.createLabelData(monophoneFlag, overwriteEnableFlag, timeFlag)
+        p = self.ptr.createLabelData(monophoneFlag, overwriteEnableFlag, timeFlag, limitFlag)
         cdef LabelStrings label = LabelStrings()
         label.ptr = p
         return label
